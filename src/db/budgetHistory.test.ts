@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { db, syncBudgetHistory, computeMonthReport, computeMonthSummary } from './db';
+import { db, syncBudgetHistory, setBudgetForPastMonth, computeMonthReport, computeMonthSummary } from './db';
+import { budgetForMonth } from '../lib/monthReport';
 import { exportFullBackup, importFullBackup } from '../lib/csv';
 import { monthKey, todayISO } from '../lib/format';
 
@@ -130,5 +131,77 @@ describe('syncBudgetHistory — archived brackets', () => {
     const july = await computeMonthReport('2026-07');
     expect(july.budgeted).toBe(18000);
     expect(july.spent).toBe(500);
+  });
+});
+
+describe('setBudgetForPastMonth', () => {
+  const TODAY = '2026-11-20';
+  const capIn = async (id: number, month: string) => {
+    const cat = (await db.categories.get(id))!;
+    return budgetForMonth(cat, month, await db.budgetHistory.where('categoryId').equals(id).toArray(), '2026-11');
+  };
+
+  it('changes only the month edited: the next closed month is pinned, the live month untouched', async () => {
+    const { food } = await setup();
+    await syncBudgetHistory('2026-08');
+    await setBudgetForPastMonth(food, '2026-09', 3000, TODAY);
+    expect(await capIn(food, '2026-08')).toBe(4000);
+    expect(await capIn(food, '2026-09')).toBe(3000);
+    expect(await capIn(food, '2026-10')).toBe(4000); // would have inherited 3000 without the pin
+    expect(await capIn(food, '2026-11')).toBe(4000); // current month = live cap
+    expect((await db.categories.get(food))?.budget).toBe(4000);
+  });
+
+  it('editing the same month again overwrites it instead of stacking rows', async () => {
+    const { food } = await setup();
+    await syncBudgetHistory('2026-08');
+    await setBudgetForPastMonth(food, '2026-09', 3000, TODAY);
+    await setBudgetForPastMonth(food, '2026-09', 3500, TODAY);
+    expect(await capIn(food, '2026-09')).toBe(3500);
+    expect(await capIn(food, '2026-10')).toBe(4000);
+    expect((await rowsFor(food)).filter((r) => r.month === '2026-09')).toHaveLength(1);
+  });
+
+  it('fills in a month before the earliest record without moving the months after it', async () => {
+    const { food } = await setup();
+    await syncBudgetHistory('2026-08');
+    await setBudgetForPastMonth(food, '2026-07', 2500, TODAY);
+    expect(await capIn(food, '2026-07')).toBe(2500);
+    expect(await capIn(food, '2026-08')).toBe(4000);
+    expect(await capIn(food, '2026-10')).toBe(4000);
+  });
+
+  it('keeps "no cap yet" for months before a category existed', async () => {
+    const { food } = await setup();
+    await db.budgetHistory.add({ categoryId: food, month: '2026-10', budget: 4000, origin: 'created', createdAt: 1 });
+    await setBudgetForPastMonth(food, '2026-09', 3000, TODAY);
+    expect(await capIn(food, '2026-08')).toBe(0);
+    expect(await capIn(food, '2026-09')).toBe(3000);
+    expect(await capIn(food, '2026-10')).toBe(4000);
+  });
+
+  it('editing last month leaves this month on the live cap, and stays stable through a sync', async () => {
+    const { food } = await setup();
+    await syncBudgetHistory('2026-08');
+    await setBudgetForPastMonth(food, '2026-10', 3500, TODAY);
+    await syncBudgetHistory('2026-11');
+    expect(await capIn(food, '2026-10')).toBe(3500);
+    expect(await capIn(food, '2026-11')).toBe(4000);
+    expect(await capIn(food, '2026-09')).toBe(4000);
+  });
+
+  it('does nothing when the cap is unchanged', async () => {
+    const { food } = await setup();
+    await syncBudgetHistory('2026-08');
+    const before = await db.budgetHistory.count();
+    await setBudgetForPastMonth(food, '2026-09', 4000, TODAY);
+    expect(await db.budgetHistory.count()).toBe(before);
+  });
+
+  it('refuses the current or a future month, and negative caps', async () => {
+    const { food } = await setup();
+    await expect(setBudgetForPastMonth(food, '2026-11', 100, TODAY)).rejects.toThrow(/earlier months/i);
+    await expect(setBudgetForPastMonth(food, '2027-01', 100, TODAY)).rejects.toThrow(/earlier months/i);
+    await expect(setBudgetForPastMonth(food, '2026-09', -5, TODAY)).rejects.toThrow(/0 or more/i);
   });
 });

@@ -1,14 +1,20 @@
+import { useState } from "react";
+import { Pencil } from "lucide-react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { computeMonthReport, type Category } from "../db/db";
-import { fmtMoney, monthLabel } from "../lib/format";
+import { computeMonthReport, setBudgetForPastMonth, type Category } from "../db/db";
+import { fmtMoney, monthLabel, todayISO, monthKey } from "../lib/format";
+import { useUIStore } from "../store/useUIStore";
 import CategoryRow from "./CategoryRow";
 import Ring from "./Ring";
 import { Receipt } from "lucide-react";
 
-/** Read-only "how did that month go" view for a closed month: verdict,
- *  budgeted vs spent, and every category against the cap that applied then.
- *  All figures come from computeMonthReport() — the same function the
- *  current-month Budget screen uses — so the two can never disagree. */
+/** "How did that month go" view for a closed month: verdict, budgeted vs
+ *  spent, and every category against the cap that applied then. All figures
+ *  come from computeMonthReport() — the same function the current-month
+ *  Budget screen uses — so the two can never disagree.
+ *
+ *  The caps themselves can be corrected here ("Edit caps"): that changes only
+ *  the month being viewed, never the live caps or any other month. */
 export default function MonthReview({
   month,
   currency,
@@ -19,6 +25,10 @@ export default function MonthReview({
   onOpenCategory: (categoryId: number) => void;
 }) {
   const report = useLiveQuery(() => computeMonthReport(month), [month]);
+  const showToast = useUIStore((s) => s.showToast);
+  const [editing, setEditing] = useState(false);
+  const [drafts, setDrafts] = useState<Record<number, string>>({});
+  const [saving, setSaving] = useState(false);
   if (!report) return <div className="skeleton" style={{ height: 230 }} />;
 
   const nothing =
@@ -59,6 +69,59 @@ export default function MonthReview({
     budget,
     bracketId: 0,
   });
+
+  // Only closed months are edited here; this month's caps live on the bracket screens.
+  const canEdit = month < monthKey(todayISO());
+  const allCapRows = [
+    ...report.rows.map((r) => ({ id: r.categoryId, budget: r.budget })),
+    ...report.allocations.map((a) => ({ id: a.categoryId, budget: a.target })),
+  ];
+  const startEditing = () => {
+    setDrafts(Object.fromEntries(allCapRows.map((r) => [r.id, String(r.budget)])));
+    setEditing(true);
+  };
+  async function saveCaps() {
+    const changes: { id: number; value: number }[] = [];
+    for (const r of allCapRows) {
+      const raw = (drafts[r.id] ?? "").trim();
+      const value = raw === "" ? 0 : Number(raw);
+      if (!Number.isFinite(value) || value < 0) {
+        showToast("Caps must be 0 or more.");
+        return;
+      }
+      if (value !== r.budget) changes.push({ id: r.id, value });
+    }
+    setSaving(true);
+    try {
+      for (const c of changes) await setBudgetForPastMonth(c.id, month, c.value);
+      showToast(changes.length === 0 ? "No changes." : `Caps updated for ${monthLabel(month)}.`);
+      setEditing(false);
+    } catch (err) {
+      console.warn("Saving caps failed", err);
+      showToast("Couldn't save those caps. Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+  const capInput = (id: number, name: string, icon: string) => (
+    <div className="cat-row" key={id}>
+      <div className="row-top" style={{ marginBottom: 0, alignItems: "center", gap: 12 }}>
+        <span className="name">
+          <span className="icon">{icon}</span>
+          {name}
+        </span>
+        <input
+          type="number"
+          inputMode="decimal"
+          aria-label={`${name} cap for ${monthLabel(month)}`}
+          style={{ width: 120, margin: 0 }}
+          value={drafts[id] ?? ""}
+          onChange={(e) => setDrafts((d) => ({ ...d, [id]: e.target.value }))}
+          onWheel={(e) => e.currentTarget.blur()}
+        />
+      </div>
+    </div>
+  );
 
   return (
     <>
@@ -104,11 +167,34 @@ export default function MonthReview({
         <div className="card">
           <h2>
             By category
-            <span className="muted" style={{ fontFamily: "var(--mono)", fontSize: 11 }}>
-              {monthLabel(month)}
+            <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span className="muted" style={{ fontFamily: "var(--mono)", fontSize: 11 }}>
+                {monthLabel(month)}
+              </span>
+              {canEdit && !editing && (
+                <button
+                  className="icon-btn"
+                  aria-label={`Edit caps for ${monthLabel(month)}`}
+                  title="Edit caps"
+                  onClick={startEditing}
+                >
+                  <Pencil size={15} />
+                </button>
+              )}
             </span>
           </h2>
-          {report.rows.map((r) => (
+          {editing && (
+            <>
+              <p className="muted" style={{ fontSize: 12.5, margin: "0 0 8px" }}>
+                Changes only {monthLabel(month)} — your current caps and other months stay as they are.
+              </p>
+              <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+                <button className="btn small" disabled={saving} onClick={saveCaps}>Save caps</button>
+                <button className="btn small secondary" disabled={saving} onClick={() => setEditing(false)}>Cancel</button>
+              </div>
+            </>
+          )}
+          {report.rows.map((r) => editing ? capInput(r.categoryId, r.name, r.icon) : (
             <CategoryRow
               key={r.categoryId}
               category={asRow(r, r.budget)}
@@ -131,7 +217,7 @@ export default function MonthReview({
       {report.allocations.length > 0 && (
         <div className="card">
           <h2>Savings &amp; investments</h2>
-          {report.allocations.map((a) => (
+          {report.allocations.map((a) => editing ? capInput(a.categoryId, a.name, a.icon) : (
             <CategoryRow
               key={a.categoryId}
               category={asRow(a, a.target)}

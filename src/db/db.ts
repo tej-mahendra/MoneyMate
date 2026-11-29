@@ -1,6 +1,6 @@
 import Dexie, { type Table } from "dexie";
-import { monthKey, todayISO } from "../lib/format";
-import { buildMonthReport, type MonthReport } from "../lib/monthReport";
+import { addMonths, monthKey, roundMoney, todayISO } from "../lib/format";
+import { budgetForMonth, buildMonthReport, type MonthReport } from "../lib/monthReport";
 
 export type TxType = "expense" | "income";
 export type Frequency = "daily" | "weekly" | "monthly" | "yearly";
@@ -673,4 +673,62 @@ export async function computeMonthSummary() {
     remaining: r.remaining,
     monthKey: month,
   };
+}
+
+/** Sets the cap (or target) a category had in an EARLIER month — for filling
+ *  in or correcting a month that was already closed. Only that month changes:
+ *  the month after it is pinned to whatever it had before, so the edit never
+ *  leaks forward through the carry-forward timeline. The current and future
+ *  months are edited the normal way (the live cap), not here. */
+export async function setBudgetForPastMonth(
+  categoryId: number,
+  month: string,
+  budget: number,
+  today: string = todayISO(),
+): Promise<void> {
+  const current = monthKey(today);
+  if (!(month < current)) throw new Error("Only earlier months can be edited here.");
+  if (!Number.isFinite(budget) || budget < 0) throw new Error("Enter a cap of 0 or more.");
+  const amount = roundMoney(budget);
+
+  await db.transaction("rw", db.categories, db.brackets, db.budgetHistory, async () => {
+    const cat = await db.categories.get(categoryId);
+    if (!cat) return;
+    const archivedBracket = !!(await db.brackets.get(cat.bracketId))?.archived;
+    const rows = await db.budgetHistory.where("categoryId").equals(categoryId).toArray();
+    const effectiveAt = (m: string) => budgetForMonth(cat, m, rows, current, archivedBracket);
+    if (effectiveAt(month) === amount) return;
+
+    // Work out the following month's value BEFORE touching anything.
+    const next = addMonths(month, 1);
+    const pin = next < current && !rows.some((r) => r.month === next) ? effectiveAt(next) : null;
+
+    const ordered = [...rows].sort((a, b) =>
+      a.month === b.month ? (a.id ?? 0) - (b.id ?? 0) : a.month < b.month ? -1 : 1,
+    );
+    const sameMonth = ordered.filter((r) => r.month === month).pop();
+    if (sameMonth?.id != null) {
+      await db.budgetHistory.update(sameMonth.id, { budget: amount, origin: "edited" });
+    } else {
+      // Going before the earliest row keeps that row's rule for the months
+      // before it ("created" => no cap yet), so earlier months stay as they were.
+      const first = ordered[0];
+      await db.budgetHistory.add({
+        categoryId,
+        month,
+        budget: amount,
+        origin: first && first.month > month ? first.origin : "edited",
+        createdAt: Date.now(),
+      });
+    }
+    if (pin !== null && pin !== amount) {
+      await db.budgetHistory.add({
+        categoryId,
+        month: next,
+        budget: pin,
+        origin: "edited",
+        createdAt: Date.now(),
+      });
+    }
+  });
 }

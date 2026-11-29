@@ -275,7 +275,11 @@ export default function Dashboard({ currency }: { currency: string }) {
                 lost phone doesn't wipe your history.
               </span>
             </div>
-            <button className="btn small" onClick={() => navigate("/settings")}>
+            {/* Lands on the "Your data" card, not the top of a long Settings page. */}
+            <button
+              className="btn small"
+              onClick={() => navigate("/settings", { state: { scrollTo: "backup" } })}
+            >
               Back up
             </button>
             <button

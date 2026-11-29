@@ -92,6 +92,78 @@ describe("Home — no income set", () => {
   });
 });
 
+describe("Home — one-off purchases are not 'unallocated'", () => {
+  it("counts what a one-off purchase has taken as allocated, so it never shows up as free money", async () => {
+    const thisMonthDate = `${monthKey(todayISO())}-10`;
+    const spendId = (await makeBracket("Expenditure", "spend")) as number;
+    const oneOffId = (await makeBracket("Big Purchases", "one_off")) as number;
+    const incomeId = (await makeBracket("Income", "income")) as number;
+    await db.categories.add({ name: "Food", icon: "🍲", color: "#7C93F0", budget: 22000, bracketId: spendId });
+    const phone = (await db.categories.add({ name: "Purchases", icon: "🛍️", color: "#7C93F0", budget: 0, bracketId: oneOffId })) as number;
+    const salary = (await db.categories.add({ name: "Salary", icon: "💼", color: "#7C93F0", budget: 0, bracketId: incomeId })) as number;
+    await db.transactions.add({ type: "income", amount: 73000, categoryId: salary, date: thisMonthDate, createdAt: 1 });
+    await db.transactions.add({ type: "expense", amount: 30000, categoryId: phone, date: thisMonthDate, merchant: "iPhone", createdAt: 2 });
+
+    renderHome(0);
+
+    // Allocated = 22,000 cap + 30,000 already spent on the one-off; Unallocated = 73,000 − 52,000.
+    expect(await screen.findByText(fmtMoney(52000, "₹"))).toBeInTheDocument();
+    expect(screen.getByText(fmtMoney(21000, "₹"))).toBeInTheDocument();
+    expect(screen.queryByText(fmtMoney(51000, "₹"))).not.toBeInTheDocument();
+  });
+});
+
+describe("Home — Unallocated and Left right now agree once the budget is used", () => {
+  async function seedOverBudget() {
+    const thisMonthDate = `${monthKey(todayISO())}-10`;
+    const spendId = (await makeBracket("Expenditure", "spend")) as number;
+    const oneOffId = (await makeBracket("Big Purchases", "one_off")) as number;
+    const incomeId = (await makeBracket("Income", "income")) as number;
+    const food = (await db.categories.add({ name: "Food", icon: "🍲", color: "#7C93F0", budget: 22000, bracketId: spendId })) as number;
+    const purchases = (await db.categories.add({ name: "Purchases", icon: "🛍️", color: "#7C93F0", budget: 0, bracketId: oneOffId })) as number;
+    const salary = (await db.categories.add({ name: "Salary", icon: "💼", color: "#7C93F0", budget: 0, bracketId: incomeId })) as number;
+    await db.transactions.add({ type: "income", amount: 73108, categoryId: salary, date: thisMonthDate, createdAt: 1 });
+    await db.transactions.add({ type: "expense", amount: 22357, categoryId: food, date: thisMonthDate, createdAt: 2 });
+    await db.transactions.add({ type: "expense", amount: 30000, categoryId: purchases, date: thisMonthDate, createdAt: 3 });
+  }
+
+  it("over budget: what was actually spent is what's allocated, so both figures read the same", async () => {
+    await seedOverBudget();
+    renderHome(0);
+    // Allocated = 22,357 (spent, more than the 22,000 cap) + 30,000 one-off.
+    expect(await screen.findByText(fmtMoney(52357, "₹"))).toBeInTheDocument();
+    // Unallocated = 73,108 − 52,357 = 20,751 — the same as Left right now.
+    expect(screen.getByText(fmtMoney(20751, "₹"))).toBeInTheDocument();
+    expect(document.body.textContent).toMatch(/Left right now\s*is\s*₹20,751/);
+  });
+
+  it("under budget: Left right now is higher only by the budget not used yet", async () => {
+    const thisMonthDate = `${monthKey(todayISO())}-10`;
+    const spendId = (await makeBracket("Expenditure", "spend")) as number;
+    const incomeId = (await makeBracket("Income", "income")) as number;
+    const food = (await db.categories.add({ name: "Food", icon: "🍲", color: "#7C93F0", budget: 20000, bracketId: spendId })) as number;
+    const salary = (await db.categories.add({ name: "Salary", icon: "💼", color: "#7C93F0", budget: 0, bracketId: incomeId })) as number;
+    await db.transactions.add({ type: "income", amount: 50000, categoryId: salary, date: thisMonthDate, createdAt: 1 });
+    await db.transactions.add({ type: "expense", amount: 15000, categoryId: food, date: thisMonthDate, createdAt: 2 });
+    renderHome(0);
+    expect(await screen.findByText(fmtMoney(30000, "₹"))).toBeInTheDocument(); // Unallocated: 50,000 − 20,000 cap
+    expect(document.body.textContent).toMatch(/Left right now\s*is\s*₹35,000/); // 50,000 − 15,000 spent
+  });
+
+  it("counts spend in an uncapped category once, not twice, in Left right now", async () => {
+    const thisMonthDate = `${monthKey(todayISO())}-10`;
+    const spendId = (await makeBracket("Expenditure", "spend")) as number;
+    const incomeId = (await makeBracket("Income", "income")) as number;
+    const misc = (await db.categories.add({ name: "Misc", icon: "🧾", color: "#7C93F0", budget: 0, bracketId: spendId })) as number;
+    const salary = (await db.categories.add({ name: "Salary", icon: "💼", color: "#7C93F0", budget: 0, bracketId: incomeId })) as number;
+    await db.transactions.add({ type: "income", amount: 10000, categoryId: salary, date: thisMonthDate, createdAt: 1 });
+    await db.transactions.add({ type: "expense", amount: 1200, categoryId: misc, date: thisMonthDate, createdAt: 2 });
+    renderHome(0);
+    await screen.findByText(/Left right now/);
+    expect(document.body.textContent).toMatch(/Left right now\s*is\s*₹8,800/);
+  });
+});
+
 describe("Home — bracket cards", () => {
   it("rolls up income, an arbitrary number of allocation brackets (Savings/Investments/EMI as separate brackets, not flat categories), unbudgeted spend, and the unallocated remainder", async () => {
     const thisMonthDate = `${monthKey(todayISO())}-10`;

@@ -3,7 +3,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { Eye, EyeOff, Landmark } from "lucide-react";
 import { db, updateSettings } from "../db/db";
 import { EMPTY_LIST } from "../lib/stable";
-import { fmtMoney, roundMoney, todayISO } from "../lib/format";
+import { fmtMoney, monthLabel, roundMoney, todayISO } from "../lib/format";
 import { computeBalance } from "../lib/balance";
 import { useUIStore } from "../store/useUIStore";
 
@@ -48,7 +48,7 @@ export default function BalanceCard({
     };
   }, [revealed, editing]);
 
-  const { monthLeft, totalLeft } = computeBalance({
+  const { monthLeft, totalLeft, source, since } = computeBalance({
     transactions,
     splitShares,
     monthlyIncome,
@@ -113,11 +113,16 @@ export default function BalanceCard({
         "Total left",
         !revealed ? (
           <span aria-label="hidden">{MASK}</span>
-        ) : totalLeft === null ? (
-          <span className="muted" style={{ fontWeight: 400 }}>not set</span>
         ) : (
           <span style={{ color: tone(totalLeft) }}>{fmtMoney(totalLeft, currency)}</span>
         ),
+      )}
+
+      {revealed && source === "history" && since && (
+        <p className="muted" style={{ fontSize: 12.5, margin: "2px 0 0" }}>
+          Counted from {monthLabel(since)}: every month's left added up. Match it
+          to your real account below if your account held money before then.
+        </p>
       )}
 
       {revealed && !editing && (
@@ -125,11 +130,13 @@ export default function BalanceCard({
           className="btn secondary"
           style={{ marginTop: 8 }}
           onClick={() => {
-            setDraft(totalLeft === null ? "" : String(totalLeft));
+            // Matching the real account starts empty — the person types what
+            // the bank says, not an edit of the computed figure.
+            setDraft(source === "history" ? "" : String(totalLeft));
             setEditing(true);
           }}
         >
-          {totalLeft === null ? "Set my balance" : "Adjust balance"}
+          {source === "history" ? "Match my account balance" : "Adjust balance"}
         </button>
       )}
 

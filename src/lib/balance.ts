@@ -8,8 +8,10 @@ import { addMonths, monthKey, roundMoney } from "./format";
  *  - This month left = this month's income (fixed monthly income + income
  *    logged so far) − everything paid out so far this month.
  *  - Total left      = the balance the person last confirmed (the anchor) plus
- *    everything that happened since. Without an anchor the history can't say
- *    what the account held before logging began, so there is no total.
+ *    everything that happened since. Until they confirm one, it is the sum of
+ *    every month's left from the first logged entry onwards — what is left of
+ *    everything logged, which equals the real account only if the account
+ *    started at zero and every entry was logged.
  *
  * Only entries dated today or earlier count, so a future-dated entry never
  * moves the number before it happens.
@@ -30,8 +32,11 @@ export interface BalanceInput {
 
 export interface BalanceFigures {
   monthLeft: number;
-  /** null until the person has confirmed their balance once. */
-  totalLeft: number | null;
+  totalLeft: number;
+  /** "anchor" = built from a balance the person confirmed; "history" = the sum
+   *  of every logged month, with `since` the first month counted. */
+  source: "anchor" | "history";
+  since?: string;
 }
 
 export function computeBalance(input: BalanceInput): BalanceFigures {
@@ -56,7 +61,17 @@ export function computeBalance(input: BalanceInput): BalanceFigures {
 
   const { anchorAmount, anchorDate } = input;
   if (typeof anchorAmount !== "number" || !anchorDate) {
-    return { monthLeft, totalLeft: null };
+    let first = cur;
+    for (const t of transactions) {
+      if (t.date <= today && monthKey(t.date) < first) first = monthKey(t.date);
+    }
+    let total = 0;
+    for (let m = first; m <= cur; m = addMonths(m, 1)) total += Math.max(0, monthlyIncome);
+    for (const t of transactions) {
+      if (t.date > today) continue;
+      total += t.type === "income" ? t.amount : -outOf(t);
+    }
+    return { monthLeft, totalLeft: roundMoney(total), source: "history", since: first };
   }
   const anchorAt = input.anchorAt ?? 0;
 
@@ -77,5 +92,6 @@ export function computeBalance(input: BalanceInput): BalanceFigures {
   return {
     monthLeft,
     totalLeft: roundMoney(anchorAmount + delta + Math.max(0, monthlyIncome) * months),
+    source: "anchor",
   };
 }

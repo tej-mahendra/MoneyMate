@@ -75,13 +75,24 @@ describe("BalanceCard", () => {
     Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
   });
 
-  it("asks for the balance once, then keeps the total up to date from it", async () => {
+  it("without a confirmed balance, adds up every logged month and says where it starts", async () => {
+    await seed(false);
+    await db.transactions.add({ type: "income", amount: 50000, categoryId: 1, date: "2026-08-10", createdAt: 3 });
+    await db.transactions.add({ type: "expense", amount: 90000, categoryId: 1, date: "2026-09-12", createdAt: 4 });
+    const user = userEvent.setup();
+    renderCard();
+    await user.click(await screen.findByRole("button", { name: "Show balance" }));
+    // Aug +50,000, Sep −90,000, this month +60,000 − 15,000
+    expect(await screen.findByText("₹5,000")).toBeInTheDocument();
+    expect(screen.getByText(/Counted from August 2026/)).toBeInTheDocument();
+  });
+
+  it("lets the person match it to the real account, then keeps the total up to date from that", async () => {
     await seed(false);
     const user = userEvent.setup();
     renderCard();
     await user.click(await screen.findByRole("button", { name: "Show balance" }));
-    expect(await screen.findByText("not set")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Set my balance" }));
+    await user.click(await screen.findByRole("button", { name: "Match my account balance" }));
     await user.type(screen.getByLabelText("Balance in your account right now"), "90000");
     await user.click(screen.getByRole("button", { name: "Save" }));
 

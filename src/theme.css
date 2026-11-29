@@ -1768,3 +1768,302 @@ label:has(+ .sr-only:focus-visible) {
 .review-prompt-text .muted {
   font-size: 12px;
 }
+
+/* ── Owed to you: split tracker, person detail and the Home summary ──────────
+   These class names are used by SplitTracker.tsx and Overview.tsx; without
+   rules here the rows render as bare stacked text. */
+.person-row,
+.settled-row,
+.owed-mini-person {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--surface-border);
+  cursor: pointer;
+  transition: opacity .15s;
+}
+
+.person-row:last-child,
+.settled-row:last-child,
+.owed-mini-person:last-child {
+  border-bottom: none;
+}
+
+.person-row:active,
+.settled-row:active,
+.owed-mini-person:active {
+  opacity: .7;
+}
+
+.person-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--aurum-soft);
+  border: 1px solid var(--surface-border-strong);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .02em;
+}
+
+.person-avatar.settled {
+  background: var(--surface-strong);
+  border-color: var(--surface-border);
+  color: var(--ink-soft);
+}
+
+.person-info,
+.owed-mini-info,
+.settled-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.person-name,
+.owed-mini-name,
+.settled-name {
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.person-sub,
+.owed-mini-sub,
+.settled-sub {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.person-amount {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.person-amount b,
+.owed-mini-amt {
+  font-family: var(--mono);
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.owed-mini-amt {
+  flex-shrink: 0;
+}
+
+.settled-badge,
+.split-badge-settled,
+.split-badge-due,
+.owed-total-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.settled-badge,
+.split-badge-settled {
+  color: var(--good);
+  background: var(--good-bg);
+}
+
+.split-badge-due,
+.owed-total-badge {
+  color: var(--warn);
+  background: var(--warn-bg);
+}
+
+.owed-total-badge {
+  font-family: var(--mono);
+}
+
+/* Home card header: icon + title on the left, outstanding total on the right. */
+.owed-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.owed-header h2 {
+  margin: 0;
+  gap: 8px;
+  justify-content: flex-start;
+}
+
+.owed-view-all {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px 0 2px;
+  background: none;
+  border: none;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* One person's expenses (the detail view). */
+.split-expense-card {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--surface-border);
+}
+
+.split-expense-card:last-child {
+  border-bottom: none;
+}
+
+.split-expense-card.settled {
+  opacity: .7;
+}
+
+.split-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.split-card-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.split-card-meta {
+  min-width: 0;
+}
+
+.split-card-cat {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.split-card-merchant {
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+
+.split-card-date {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+.split-card-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.split-card-breakdown b {
+  color: var(--ink);
+}
+
+.split-card-progress {
+  height: 6px;
+  margin-top: 10px;
+  border-radius: 999px;
+  background: var(--surface-strong);
+  overflow: hidden;
+}
+
+.split-card-progress-bar {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--good);
+  transition: width .3s;
+}
+
+.split-card-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.split-btn-full {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--surface-border-strong);
+  background: var(--good-bg);
+  color: var(--good);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.split-partial-box {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.split-input-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.split-curr-sign {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink-soft);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.split-input-wrap input {
+  padding-left: 32px;
+}
+
+.split-btn-record {
+  padding: 0 18px;
+  border-radius: 13px;
+  border: 1px solid var(--surface-border-strong);
+  background: var(--surface-strong);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.split-btn-record:disabled {
+  opacity: .45;
+  cursor: default;
+}

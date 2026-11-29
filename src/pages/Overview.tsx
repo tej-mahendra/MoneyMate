@@ -75,16 +75,8 @@ export default function Overview({
   const incomeBrackets = brackets.filter((b) => b.kind === "income");
   const oneOffBrackets = brackets.filter((b) => b.kind === "one_off");
 
-  const spendCapTotal = spendBrackets.reduce(
-    (s, b) => s + bracketFigures(b).target,
-    0,
-  );
   const spendActualTotal = spendBrackets.reduce(
     (s, b) => s + bracketFigures(b).actual,
-    0,
-  );
-  const allocationTargetTotal = allocationBrackets.reduce(
-    (s, b) => s + bracketFigures(b).target,
     0,
   );
   const allocationActualTotal = allocationBrackets.reduce(
@@ -102,16 +94,6 @@ export default function Overview({
     0,
   );
   const totalIncome = monthlyIncome + loggedIncome;
-  // "Allocated" on the summary tile is the complement of "Unallocated" —
-  // every rupee that's been given a job, whether that's a spend cap
-  // (Expenditure) or a target (Savings/Investments/EMI…). It deliberately
-  // reflects what's been *planned* (category budgets), not what's been
-  // *spent/moved* so far this month — a savings target set during
-  // onboarding should read as allocated immediately, not only once a
-  // transaction is logged against it. Actual movement this month is its
-  // own, separate figure (see "Left right now" below).
-  const allocatedTotal = spendCapTotal + allocationTargetTotal;
-
   // Unbudgeted/other spend — real money out, but not tied to (or not
   // capped by) any spend-bracket category: a spend category left at 0
   // budget, or a transaction whose category was deleted/never set.
@@ -134,6 +116,35 @@ export default function Overview({
       !cappedCategoryIds.has(t.categoryId),
   );
   const unbudgetedSpent = unbudgetedTx.reduce((s, t) => s + t.amount, 0);
+
+  // Expenses that sit outside every spend / allocation / one-off bracket (a
+  // deleted or archived category or bracket) — still real money out.
+  const bracketedCategoryIds = new Set(
+    [...spendBrackets, ...allocationBrackets, ...oneOffBrackets].flatMap((b) =>
+      (catsByBracket.get(b.id!) ?? []).map((c) => c.id),
+    ),
+  );
+  const orphanSpent = monthTx
+    .filter((t) => t.type === "expense" && !bracketedCategoryIds.has(t.categoryId))
+    .reduce((s, t) => s + t.amount, 0);
+
+  // "Allocated" on the summary tile is the complement of "Unallocated" —
+  // every rupee that already has a job. For a spend cap or an allocation
+  // target that is the plan (a savings target set during onboarding reads as
+  // allocated immediately, before any money has moved) — unless more than the
+  // plan has actually gone out, in which case what went out is what's taken.
+  // A one-off purchase has no plan, so it takes exactly what it cost.
+  // Result: Unallocated can never be higher than "Left right now"; the only
+  // difference is budget you haven't used yet, which stays reserved.
+  const committed = (b: Bracket) => {
+    const f = bracketFigures(b);
+    return Math.max(f.target, f.actual);
+  };
+  const allocatedTotal =
+    spendBrackets.reduce((s, b) => s + committed(b), 0) +
+    allocationBrackets.reduce((s, b) => s + committed(b), 0) +
+    oneOffActualTotal +
+    orphanSpent;
 
   // Not month-scoped like everything above — a debt from a dinner two
   // months ago is still owed today, so this deliberately looks at every
@@ -198,13 +209,15 @@ export default function Overview({
   }
 
   const trackIncome = totalIncome > 0;
-  const unallocated = totalIncome - spendCapTotal - allocationTargetTotal;
+  const unallocated = totalIncome - allocatedTotal;
+  // Every expense counted once: bracketed spend, savings, one-offs, and
+  // whatever sits outside the brackets.
   const actualLeftover =
     totalIncome -
     spendActualTotal -
     allocationActualTotal -
     oneOffActualTotal -
-    unbudgetedSpent;
+    orphanSpent;
 
   function bracketSubtitle(bracket: Bracket, target: number, actual: number) {
     if (bracket.kind === "income")
@@ -507,12 +520,15 @@ export default function Overview({
             />
             <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
               <b style={{ color: "var(--ink)" }}>Unallocated</b> = income −
-              every spend bracket's cap − every allocation bracket's target.
+              everything already spoken for: each bracket's cap or target (or
+              what you've actually spent, if more) and your one-off purchases.
               It's your plan check: a positive number means you haven't given
               every rupee a job yet; negative means you've planned more than you
               earn. <b style={{ color: "var(--ink)" }}>Left right now</b> is{" "}
-              {fmtMoney(actualLeftover, currency)}, based on what's actually
-              been spent/allocated so far this month.
+              {fmtMoney(actualLeftover, currency)}, the real
+              money left after everything actually spent so far this month. It
+              is only ever higher than Unallocated by budget you haven't used
+              yet.
             </div>
           </div>
         )}

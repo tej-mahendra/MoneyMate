@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { EMPTY_LIST } from "../lib/stable";
 import { useLiveQuery } from "dexie-react-hooks";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   db,
   type Category,
@@ -59,6 +59,18 @@ export default function Settings({
   onSettingsChange: (s: SettingsType) => void;
 }) {
   const navigate = useNavigate();
+  // The app uses hash routes, so a section can't be targeted with a URL
+  // fragment; callers pass `{ scrollTo: "backup" }` as navigation state instead.
+  const routerLocation = useLocation();
+  const scrollTarget = (routerLocation.state as { scrollTo?: string } | null)?.scrollTo;
+  useEffect(() => {
+    if (scrollTarget !== "backup") return;
+    // Wait a beat so the page has laid out (and any route transition started).
+    const t = window.setTimeout(() => {
+      document.getElementById("backup")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 150);
+    return () => window.clearTimeout(t);
+  }, [scrollTarget]);
   const showToast = useUIStore((s) => s.showToast);
   const showConfirm = useUIStore((s) => s.showConfirm);
   const categories =
@@ -749,7 +761,7 @@ export default function Settings({
 
         <SecuritySettings />
 
-        <div className="card">
+        <div className="card" id="backup" style={{ scrollMarginTop: 16 }}>
           <h2>Your data</h2>
           <p className="muted">
             Stored only in this browser, on this device. Nothing is ever sent to

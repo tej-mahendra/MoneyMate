@@ -52,8 +52,42 @@ describe("computeBalance — this month left", () => {
 });
 
 describe("computeBalance — total left", () => {
-  it("is null until the balance has been confirmed once", () => {
-    expect(computeBalance({ ...base, transactions: [] }).totalLeft).toBeNull();
+  it("until a balance is confirmed, adds up every month's left from the first logged entry", () => {
+    const r = computeBalance({
+      ...base,
+      transactions: [
+        tx(1, "income", 60000, "2026-08-05"),
+        tx(2, "expense", 20000, "2026-08-20"),
+        tx(3, "income", 60000, "2026-09-05"),
+        tx(4, "expense", 85000, "2026-09-18"), // a one-off purchase pushes September negative
+        tx(5, "income", 60000, "2026-10-05"),
+        tx(6, "expense", 15000, "2026-11-04"),
+      ],
+    });
+    expect(r.source).toBe("history");
+    expect(r.since).toBe("2026-08");
+    // Aug +40,000, Sep −25,000, Oct +60,000, Nov −15,000
+    expect(r.totalLeft).toBe(40000 - 25000 + 60000 - 15000);
+  });
+
+  it("with no entries at all, the total is just this month", () => {
+    const r = computeBalance({ ...base, monthlyIncome: 3000, transactions: [] });
+    expect(r.totalLeft).toBe(3000);
+    expect(r.since).toBe("2026-11");
+  });
+
+  it("adds fixed monthly income for each month since the first logged one", () => {
+    const r = computeBalance({
+      ...base,
+      monthlyIncome: 1000,
+      transactions: [tx(1, "expense", 100, "2026-09-10")],
+    });
+    expect(r.totalLeft).toBe(1000 * 3 - 100); // Sep, Oct, Nov
+  });
+
+  it("ignores future-dated entries when adding up the history", () => {
+    const r = computeBalance({ ...base, transactions: [tx(1, "income", 9000, "2026-12-05")] });
+    expect(r.totalLeft).toBe(0);
   });
 
   it("is the confirmed balance plus everything logged after it", () => {
@@ -70,6 +104,7 @@ describe("computeBalance — total left", () => {
       ],
     });
     expect(r.totalLeft).toBe(40000 - 2000 + 500);
+    expect(r.source).toBe("anchor");
   });
 
   it("counts an entry logged later on the same day as the confirmation, not one logged before it", () => {
