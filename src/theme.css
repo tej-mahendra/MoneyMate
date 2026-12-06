@@ -2067,3 +2067,99 @@ label:has(+ .sr-only:focus-visible) {
   opacity: .45;
   cursor: default;
 }
+
+/* Split details: History row line + Transaction detail card */
+.tx-split {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.tx-split-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  color: var(--gold);
+  background: var(--aurum-soft);
+}
+
+.tx-split-text {
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.tx-split-chip {
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+.detail-paid {
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 600;
+  margin-top: 6px;
+}
+
+.split-person {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--surface-border);
+}
+
+.split-person:first-of-type {
+  padding-top: 4px;
+}
+
+.split-person:last-of-type {
+  border-bottom: none;
+}
+
+.split-person-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.split-person-name {
+  font-weight: 700;
+  font-size: 14.5px;
+}
+
+.split-bar {
+  height: 5px;
+  border-radius: 3px;
+  background: var(--surface-strong);
+  overflow: hidden;
+}
+
+.split-bar-fill {
+  height: 100%;
+  background: var(--good);
+}
+
+.split-person-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.split-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 10px;
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--gold);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}

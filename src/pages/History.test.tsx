@@ -12,6 +12,7 @@ beforeEach(async () => {
   await db.categories.clear();
   await db.brackets.clear();
   await db.settings.clear();
+  await db.splitShares.clear();
 });
 
 function renderHistory(initialPath = '/history') {
@@ -289,5 +290,56 @@ describe('History — snapshot blocks filter the list', () => {
     await user.click(within(card).getByRole('button', { name: /^Spent/ }));
     expect(await screen.findByText(/Bank/)).toBeInTheDocument();
     expect(screen.getByText(/Employer/)).toBeInTheDocument();
+  });
+});
+
+
+describe('History — split rows', () => {
+  it('explains a split row (including ₹0 share) and leaves normal rows alone', async () => {
+    const catId = await makeCategory('Rent');
+    const thisMonth = monthKey(todayISO());
+    const split = (await db.transactions.add({ type: 'expense', amount: 0, categoryId: catId, date: `${thisMonth}-10`, createdAt: 2, merchant: 'Flat rent' })) as number;
+    await db.splitShares.bulkAdd([
+      { transactionId: split, personName: 'Ravi', amountOwed: 8000, amountSettled: 3000, createdAt: 1 },
+      { transactionId: split, personName: 'Kiran', amountOwed: 8000, amountSettled: 0, createdAt: 2 },
+    ]);
+    await db.transactions.add({ type: 'expense', amount: 120, categoryId: catId, date: `${thisMonth}-09`, createdAt: 1, merchant: 'Auto' });
+
+    renderHistory();
+
+    const lines = await screen.findAllByTestId('tx-split');
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toHaveTextContent('Split');
+    expect(lines[0]).toHaveTextContent('Paid ₹16,000 for Ravi, Kiran');
+    expect(lines[0]).toHaveTextContent('₹3,000 of ₹16,000 received');
+  });
+
+  it('shows Settled once everyone has paid back', async () => {
+    const catId = await makeCategory('Food');
+    const thisMonth = monthKey(todayISO());
+    const id = (await db.transactions.add({ type: 'expense', amount: 250, categoryId: catId, date: `${thisMonth}-10`, createdAt: 1 })) as number;
+    await db.splitShares.add({ transactionId: id, personName: 'Ravi', amountOwed: 250, amountSettled: 250, createdAt: 1 });
+    renderHistory();
+    const line = await screen.findByTestId('tx-split');
+    expect(line).toHaveTextContent('Paid ₹500 · split with Ravi');
+    expect(line).toHaveTextContent('Settled');
+  });
+
+  it('finds a split by paid total or by person name', async () => {
+    const catId = await makeCategory('Food');
+    const thisMonth = monthKey(todayISO());
+    const id = (await db.transactions.add({ type: 'expense', amount: 400, categoryId: catId, date: `${thisMonth}-10`, createdAt: 1, merchant: 'Dinner' })) as number;
+    await db.splitShares.add({ transactionId: id, personName: 'Ravi', amountOwed: 800, amountSettled: 0, createdAt: 1 });
+    await db.transactions.add({ type: 'expense', amount: 90, categoryId: catId, date: `${thisMonth}-11`, createdAt: 2, merchant: 'Tea' });
+
+    renderHistory();
+    const box = await screen.findByPlaceholderText(/search/i);
+    await userEvent.type(box, '1200');
+    expect(await screen.findByText(/Dinner/)).toBeInTheDocument();
+    expect(screen.queryByText(/Tea/)).not.toBeInTheDocument();
+    await userEvent.clear(box);
+    await userEvent.type(box, 'ravi');
+    expect(await screen.findByText(/Dinner/)).toBeInTheDocument();
+    expect(screen.queryByText(/Tea/)).not.toBeInTheDocument();
   });
 });
