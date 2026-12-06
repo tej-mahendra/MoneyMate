@@ -13,6 +13,7 @@ import {
   daysInMonth,
 } from "../lib/format";
 import { loggedMonthsFromDates } from "../lib/loggedMonths";
+import { groupSharesByTransaction, splitNames, summarizeSplit } from "../lib/splitSummary";
 import { buildMonthSnapshot, classifyTransaction, type SnapshotKind } from "../lib/monthSnapshot";
 import MonthSnapshotCard from "../components/MonthSnapshotCard";
 import { useUIStore } from "../store/useUIStore";
@@ -29,6 +30,8 @@ export default function History({ currency }: { currency: string }) {
   const allTx = useLiveQuery(() => db.transactions.toArray(), []) ?? EMPTY_LIST;
   const categories = useLiveQuery(() => db.categories.toArray(), []) ?? EMPTY_LIST;
   const brackets = useLiveQuery(() => db.brackets.toArray(), []) ?? EMPTY_LIST;
+  const allShares = useLiveQuery(() => db.splitShares.toArray(), []) ?? EMPTY_LIST;
+  const sharesByTx = useMemo(() => groupSharesByTransaction(allShares), [allShares]);
   // One-off purchases are shown by the item's own name, not "Purchases · name".
   const oneOffBracketIds = new Set(brackets.filter((b) => b.kind === "one_off").map((b) => b.id));
   const oneOffCategoryIds = new Set(
@@ -73,11 +76,16 @@ export default function History({ currency }: { currency: string }) {
       if (!query.trim()) return true;
       const q = query.toLowerCase();
       const cat = catMap.get(t.categoryId);
+      const split = summarizeSplit(t, t.id != null ? sharesByTx.get(t.id) : undefined);
       return (
         (t.note || "").toLowerCase().includes(q) ||
         (t.merchant || "").toLowerCase().includes(q) ||
         (cat?.name || "").toLowerCase().includes(q) ||
-        String(t.amount).includes(q)
+        String(t.amount).includes(q) ||
+        // A split is also findable by what was actually paid and by who owes.
+        (split != null &&
+          (String(split.paid).includes(q) ||
+            split.people.some((p) => p.personName.toLowerCase().includes(q))))
       );
     })
     .sort((a, b) =>
@@ -296,6 +304,7 @@ export default function History({ currency }: { currency: string }) {
           ) : (
             filtered.map((t) => {
               const c = catMap.get(t.categoryId);
+              const split = summarizeSplit(t, t.id != null ? sharesByTx.get(t.id) : undefined);
               return (
                 <div
                   className="tx tx-link"
@@ -320,6 +329,28 @@ export default function History({ currency }: { currency: string }) {
                         {shortDate(t.date)}
                         {t.paymentMethod ? " · " + t.paymentMethod : ""}
                       </div>
+                      {split && (
+                        <div className="tx-split" data-testid="tx-split">
+                          <span className="tx-split-tag">Split</span>
+                          <span className="tx-split-text">
+                            {split.myShare > 0
+                              ? `Paid ${fmtMoney(split.paid, currency)} · split with ${splitNames(split.people)}`
+                              : `Paid ${fmtMoney(split.paid, currency)} for ${splitNames(split.people)}`}
+                          </span>
+                          <span
+                            className={
+                              "tx-split-chip " +
+                              (split.status === "settled" ? "split-badge-settled" : "split-badge-due")
+                            }
+                          >
+                            {split.status === "settled"
+                              ? "Settled"
+                              : split.status === "partial"
+                                ? `${fmtMoney(split.settledTotal, currency)} of ${fmtMoney(split.owedTotal, currency)} received`
+                                : `${fmtMoney(split.leftTotal, currency)} owed`}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
                   <div className="tx-right">

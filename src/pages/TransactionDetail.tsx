@@ -4,7 +4,8 @@ import { useGoBack } from "../lib/useGoBack";
 import { db } from "../db/db";
 import { fmtMoney, longDate, fmtDateTime, iconBadgeStyle, monthLabel, todayISO } from "../lib/format";
 import { useUIStore } from "../store/useUIStore";
-import { ChevronLeft, Pencil, Trash2, Repeat, Receipt } from "lucide-react";
+import { summarizeSplit } from "../lib/splitSummary";
+import { ChevronLeft, ChevronRight, Pencil, Trash2, Repeat, Receipt } from "lucide-react";
 
 export default function TransactionDetail({ currency }: { currency: string }) {
   const { id } = useParams();
@@ -25,6 +26,10 @@ export default function TransactionDetail({ currency }: { currency: string }) {
   const bracket = useLiveQuery(
     () => (category ? db.brackets.get(category.bracketId) : undefined),
     [category?.bracketId],
+  );
+  const shares = useLiveQuery(
+    () => db.splitShares.where("transactionId").equals(txId).toArray(),
+    [txId],
   );
   const recurring = useLiveQuery(
     () => (t?.recurringId ? db.recurring.get(t.recurringId) : undefined),
@@ -115,6 +120,7 @@ export default function TransactionDetail({ currency }: { currency: string }) {
   const isIncome = t.type === "income";
   const isSavings = !isIncome && bracket?.kind === "allocation";
   const isOneOff = !isIncome && bracket?.kind === "one_off";
+  const split = summarizeSplit(t, shares);
 
   return (
     <>
@@ -169,10 +175,58 @@ export default function TransactionDetail({ currency }: { currency: string }) {
             {isIncome ? "+" : "−"}
             {fmtMoney(t.amount, currency)}
           </div>
+          {split && (
+            <div className="detail-paid" data-testid="detail-paid">
+              You paid {fmtMoney(split.paid, currency)} · your share {fmtMoney(split.myShare, currency)}
+            </div>
+          )}
           <div className="detail-category">
             {isOneOff && t.merchant ? t.merchant : category?.name || "Uncategorized"}
           </div>
         </div>
+
+        {split && (
+          <div className="card" data-testid="split-card">
+            <h2>Split</h2>
+            {split.people.map((p) => {
+              const pct = p.owed > 0 ? Math.min(100, Math.round((p.settled / p.owed) * 100)) : 100;
+              return (
+                <div className="split-person" key={p.personName}>
+                  <div className="split-person-head">
+                    <span className="split-person-name">{p.personName}</span>
+                    <span
+                      className={
+                        "tx-split-chip " +
+                        (p.status === "settled" ? "split-badge-settled" : "split-badge-due")
+                      }
+                    >
+                      {p.status === "settled" ? "Settled" : p.status === "partial" ? "Partial" : "Owed"}
+                    </span>
+                  </div>
+                  <div
+                    className="split-bar"
+                    role="progressbar"
+                    aria-label={`${p.personName} repaid`}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={pct}
+                  >
+                    <div className="split-bar-fill" style={{ width: `${pct}%` }} />
+                  </div>
+                  <div className="split-person-meta">
+                    <span>
+                      Owed {fmtMoney(p.owed, currency)} · received {fmtMoney(p.settled, currency)}
+                    </span>
+                    <span>{fmtMoney(p.left, currency)} left</span>
+                  </div>
+                </div>
+              );
+            })}
+            <button className="split-link" onClick={() => navigate("/owed")}>
+              View in Owed to you <ChevronRight size={14} />
+            </button>
+          </div>
+        )}
 
         <div className="card">
           <h2>Details</h2>
@@ -190,6 +244,12 @@ export default function TransactionDetail({ currency }: { currency: string }) {
             <div className="detail-row">
               <span className="detail-label">Payment method: </span>
               <span className="detail-value">{t.paymentMethod}</span>
+            </div>
+          )}
+          {split && (
+            <div className="detail-row">
+              <span className="detail-label">Total paid: </span>
+              <span className="detail-value">{fmtMoney(split.paid, currency)}</span>
             </div>
           )}
           {t.note && (
